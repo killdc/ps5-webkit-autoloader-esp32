@@ -64,6 +64,32 @@ The build copies `autoloader/` to a temporary `data/` directory, compresses the 
 
 Use `make pico`, `make s2`, `make s3`, `make c3`~~, `make 8266`~~, or `make clean` to build an individual target or clean generated files. ~~The ESP-12F target uses the Generic ESP8266 4 MB / 3 MB LittleFS layout and produces `build/8266/esp8266-arduino.esp12f.merged.bin`.~~
 
+## WebKit data clean
+
+The installer page shows a **WebKit cache appears corrupted** dialog on every
+load, matching the upstream Windows installer. **Clear Webkit Data & Retry**
+runs `autoloader/app/0.9.0/payloads/webkit_clean.js`, which recursively removes
+the on-disk AppCache / cookies / local storage under
+`/user/home/<uid>/webkit/shell/` for every user and then reopens the installer.
+**Cancel** continues with the normal AppCache installation.
+
+The cleaner payload is deliberately **not** listed in `cache.appcache`: the
+loader fetches it on demand in clean mode, so it does not become a permanent
+cached file. After cleaning, the payload reloads the stable `/` URL rather than
+a URL with a fresh nonce — using a changing query string makes AppCache treat
+each visit as a new page and cache a second full copy under `webkit/shell`,
+which roughly doubles the on-disk cache size.
+
+After a run the payload also sends a best-effort PS5 system notification
+(`sceKernelSendNotificationRequest`) with the file/user counts, mirroring the
+native `ps5-webkit-cache-remover` and `ps5_appcache_remove` tools. A missing
+symbol or rejected toast never affects the clean. Home directories are validated
+against `^[0-9a-fA-F]{1,16}$` before being appended to `/user/home`, so a
+malformed entry (e.g. path traversal) is skipped rather than deleted.
+
+Use `node tools/test-webkit-clean.mjs` for the payload's offline mock-filesystem
+test.
+
 ## Manifest updates
 
 ESP32 serves `.appcache`, `.manifest`, and `.cache` files over HTTP and HTTPS

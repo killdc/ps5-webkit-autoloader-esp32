@@ -153,6 +153,72 @@
       color: #f00;
     }
 
+    #cacheCorruptOverlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(2, 6, 23, 0.85);
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-box-align: center;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-box-pack: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    #cacheCorruptOverlay .card {
+      background: #1b2436;
+      border: 1px solid #2c3e5a;
+      border-radius: 12px;
+      max-width: 34rem;
+      padding: 2rem;
+      text-align: center;
+    }
+    #cacheCorruptOverlay h2 {
+      font-size: 1.6rem;
+      font-weight: 600;
+      color: #fbbf24;
+      margin-bottom: 1rem;
+    }
+    #cacheCorruptOverlay p {
+      font-size: 1.125rem;
+      line-height: 1.6;
+      color: #cbd5e1;
+      margin-bottom: 1.5rem;
+    }
+    #cacheCorruptOverlay .actions {
+      display: -webkit-box;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-box-pack: center;
+      -webkit-justify-content: center;
+      justify-content: center;
+      gap: 1rem;
+    }
+    #cacheCorruptOverlay .btn {
+      font: inherit;
+      font-size: 1.05rem;
+      padding: 0.7rem 1.2rem;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    #cacheCorruptOverlay .btn.primary {
+      background: #2563eb;
+      color: #fff;
+      border-color: #1d4ed8;
+    }
+    #cacheCorruptOverlay .btn.secondary {
+      background: #334155;
+      color: #e2e8f0;
+      border-color: #475569;
+    }
+
     [hidden] {
       display: none !important;
     }
@@ -219,14 +285,31 @@
 
   <footer id="footer">WebKit Autoloader Installer v0.9.0 by PLK (built 2026-12-07 17:52:23 UTC)<br />This project is free and open source: github.com/itsPLK/ps5-webkit-autoloader</footer>
 
+  <div id="cacheCorruptOverlay" role="dialog" aria-modal="true" aria-labelledby="repairTitle" aria-describedby="repairMessage">
+    <div class="card">
+      <h2 id="repairTitle">WebKit cache appears corrupted</h2>
+      <p id="repairMessage">Clearing WebKit browser data may fix the issue. This removes AppCache, cookies, and local storage for the current user.</p>
+      <div class="actions">
+        <button type="button" id="repair" class="btn primary">Clear Webkit Data &amp; Retry</button>
+        <button type="button" id="cancelRepair" class="btn secondary">Cancel</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 (function () {
   'use strict';
   var status = document.getElementById('status');
   var cache = window.applicationCache;
+  var repair = document.getElementById('repair');
+  var repairOverlay = document.getElementById('cacheCorruptOverlay');
+  var repairMessage = document.getElementById('repairMessage');
   var installing = false;
   var failed = false;
   var downloading = false;
+  // The repair dialog is shown on every load. While it is open the AppCache
+  // install flow is held so that the user's choice is respected first.
+  var paused = true;
   var version = '0.9.0';
   var progress = document.getElementById('progress');
   var percent = document.getElementById('percent');
@@ -266,10 +349,51 @@
     detail.textContent = 'Connect to the ESP32 and reload this page to retry.';
     progress.className = 'error';
     logContainer.className = 'error';
+    repairOverlay.hidden = true;
+    paused = false;
   }
 
+  // Enter the clean-only mode: the loader runs webkit_clean.js (fetched on
+  // demand, not part of the AppCache manifest) and then reopens the installer.
+  function cleanUrl() {
+    var base = location.pathname.replace(/\/index\.html$/, '/');
+    var query = '?clean=1';
+    if (fwArg) query += '&fw=' + encodeURIComponent(fwArg);
+    return base + 'app/index.html' + query;
+  }
+
+  function resumeInstall() {
+    if (!paused) return;
+    paused = false;
+    repairOverlay.hidden = true;
+    // AppCache may have finished while the dialog was open; honour that now.
+    if (cacheReady) {
+      cacheReady = false;
+      install();
+    }
+  }
+
+  repair.onclick = function () {
+    repair.disabled = true;
+    paused = false;
+    status.textContent = 'Clearing WebKit data...';
+    repairMessage.textContent = 'Clearing WebKit browser data. The installer will reopen when done.';
+    location.replace(cleanUrl());
+  };
+
+  document.getElementById('cancelRepair').onclick = function () {
+    resumeInstall();
+  };
+
   function install() {
-    if (failed || cacheReady || installing) return;
+    if (failed || installing) return;
+    if (paused) {
+      // Cache finished before the user answered the dialog. Remember it and
+      // start once Cancel is pressed.
+      cacheReady = true;
+      return;
+    }
+    if (cacheReady) return;
     cacheReady = true;
     installing = true;
     setProgress(100);
@@ -299,6 +423,8 @@
   }
 
   if (unsupported) {
+    repairOverlay.hidden = true;
+    paused = false;
     status.textContent = 'Unsupported firmware ' + match[1];
     status.className = 'error';
     detail.textContent = 'Supported: 3.00–13.60 via Wobkot Relapse.';
@@ -308,6 +434,8 @@
   }
 
   if (!cache) {
+    repairOverlay.hidden = true;
+    paused = false;
     status.textContent = 'This browser does not support offline AppCache.';
     detail.textContent = '';
     progress.hidden = true;

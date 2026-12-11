@@ -16,17 +16,31 @@
     match = ['PlayStation 5/' + fwArg, fwArg];
   }
   var fw = match ? parseFloat(match[1]) : 0;
+  var clean = !!(params && params.get('clean') === '1');
 
   if (match && (fw < 3.00 || fw > 13.60)) {
     document.getElementById('status').textContent = 'Unsupported firmware ' + match[1] + '.';
     return;
   }
 
+  function open(target) {
+    var query = [];
+    if (fwArg) query.push('fw=' + encodeURIComponent(fwArg));
+    if (clean) query.push('clean=1');
+    location.replace(target + (query.length ? '?' + query.join('&') : ''));
+  }
+
+  // In clean mode the on-disk AppCache may be exactly what is corrupt, so do
+  // not gate on __complete__; go straight to the clean-only loader.
+  if (clean) {
+    document.getElementById('status').textContent = 'Loading WebKit data cleaner...';
+    open(base + 'index.html');
+    return;
+  }
+
   fetch(base + '__complete__').then(function (r) { return r.text(); }).then(function (marker) {
     if (marker.trim() !== version) throw new Error('Cache incomplete');
-    var target = base + 'index.html';
-    if (fwArg) target += '?fw=' + encodeURIComponent(fwArg);
-    location.replace(target);
+    open(base + 'index.html');
   }).catch(function () {
     document.getElementById('status').textContent = 'Cache incomplete. Run the installer again.';
   });
